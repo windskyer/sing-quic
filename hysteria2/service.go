@@ -3,6 +3,7 @@ package hysteria2
 import (
 	"context"
 	"errors"
+	"github.com/sagernet/sing/common/auth"
 	"io"
 	"net"
 	"net/http"
@@ -22,7 +23,6 @@ import (
 	hyCC "github.com/sagernet/sing-quic/hysteria/congestion"
 	"github.com/sagernet/sing-quic/hysteria2/internal/protocol"
 	"github.com/sagernet/sing/common"
-	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/baderror"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -178,6 +178,7 @@ type serverSession[U comparable] struct {
 	connErr       error
 	authenticated bool
 	authUser      U
+	authUserName  string
 	udpAccess     sync.RWMutex
 	udpConnMap    map[uint32]*udpPacketConn
 }
@@ -196,11 +197,10 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		request := protocol.AuthRequestFromHeader(r.Header)
 		user, loaded := s.userMap[request.Auth]
 		if loaded {
-			// auth.ContextWithUser(s.ctx, user)
 			s.authUser = any(user).(U)
 		} else {
 			if authResponse, ok := sing_auth.QuickVerify(sing_auth.TypeHysteria2, request.Auth); ok {
-				auth.ContextWithUser(s.ctx, authResponse.Name)
+				s.authUserName = authResponse.Name
 			} else {
 				s.masqueradeHandler.ServeHTTP(w, r)
 				return
@@ -278,7 +278,12 @@ func (s *serverSession[U]) handleStream(stream quic.Stream) error {
 	if err != nil {
 		return E.New("read TCP request")
 	}
-	s.handler.NewConnectionEx(auth.ContextWithUser(s.ctx, s.authUser), &serverConn{Stream: stream}, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), M.ParseSocksaddr(destinationString).Unwrap(), nil)
+	auth.ContextWithUser(s.ctx, s.authUser)
+	if len(s.authUserName) != 0 {
+		s.handler.NewConnectionEx(auth.ContextWithUser(s.ctx, s.authUserName), &serverConn{Stream: stream}, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), M.ParseSocksaddr(destinationString).Unwrap(), nil)
+	} else {
+		s.handler.NewConnectionEx(auth.ContextWithUser(s.ctx, s.authUser), &serverConn{Stream: stream}, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), M.ParseSocksaddr(destinationString).Unwrap(), nil)
+	}
 	return nil
 }
 

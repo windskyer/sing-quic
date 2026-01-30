@@ -39,11 +39,19 @@ func (s *serverSession[U]) handleUDPMessage(message *udpMessage) {
 	udpConn, loaded := s.udpConnMap[message.sessionID]
 	s.udpAccess.RUnlock()
 	if !loaded || common.Done(udpConn.ctx) {
-		udpConn = newUDPPacketConn(auth.ContextWithUser(s.ctx, s.authUser), s.quicConn, func() {
-			s.udpAccess.Lock()
-			delete(s.udpConnMap, message.sessionID)
-			s.udpAccess.Unlock()
-		})
+		if len(s.authUserName) != 0 {
+			udpConn = newUDPPacketConn(auth.ContextWithUser(s.ctx, s.authUserName), s.quicConn, func() {
+				s.udpAccess.Lock()
+				delete(s.udpConnMap, message.sessionID)
+				s.udpAccess.Unlock()
+			})
+		} else {
+			udpConn = newUDPPacketConn(auth.ContextWithUser(s.ctx, s.authUser), s.quicConn, func() {
+				s.udpAccess.Lock()
+				delete(s.udpConnMap, message.sessionID)
+				s.udpAccess.Unlock()
+			})
+		}
 		udpConn.sessionID = message.sessionID
 		s.udpAccess.Lock()
 		s.udpConnMap[message.sessionID] = udpConn
