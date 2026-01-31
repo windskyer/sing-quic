@@ -178,7 +178,6 @@ type serverSession[U comparable] struct {
 	connErr       error
 	authenticated bool
 	authUser      U
-	authUserName  string
 	udpAccess     sync.RWMutex
 	udpConnMap    map[uint32]*udpPacketConn
 }
@@ -197,10 +196,10 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		request := protocol.AuthRequestFromHeader(r.Header)
 		user, loaded := s.userMap[request.Auth]
 		if loaded {
-			s.authUser = any(user).(U)
+			s.ctx = auth.ContextWithUser(s.ctx, user)
 		} else {
 			if authResponse, ok := sing_auth.QuickVerify(sing_auth.TypeHysteria2, request.Auth); ok {
-				s.authUserName = authResponse.Name
+				s.ctx = auth.ContextWithUser(s.ctx, authResponse.Name)
 			} else {
 				s.masqueradeHandler.ServeHTTP(w, r)
 				return
@@ -278,12 +277,7 @@ func (s *serverSession[U]) handleStream(stream quic.Stream) error {
 	if err != nil {
 		return E.New("read TCP request")
 	}
-	auth.ContextWithUser(s.ctx, s.authUser)
-	if len(s.authUserName) != 0 {
-		s.handler.NewConnectionEx(auth.ContextWithUser(s.ctx, s.authUserName), &serverConn{Stream: stream}, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), M.ParseSocksaddr(destinationString).Unwrap(), nil)
-	} else {
-		s.handler.NewConnectionEx(auth.ContextWithUser(s.ctx, s.authUser), &serverConn{Stream: stream}, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), M.ParseSocksaddr(destinationString).Unwrap(), nil)
-	}
+	s.handler.NewConnectionEx(s.ctx, &serverConn{Stream: stream}, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), M.ParseSocksaddr(destinationString).Unwrap(), nil)
 	return nil
 }
 
